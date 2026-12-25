@@ -53,7 +53,7 @@ bike.add(rider);
 // Physics and controls
 const keys={};let lane=0,positionX=4,velocity=0,vertical=0,vy=0,lean=0,whip=0,lap=1,lastGround=heightAt(positionX),air=false,grounded=true,trackPlayed=true;
 const crashLimit=14;
-addEventListener('keydown',e=>{keys[e.key.toLower?e.key.toLower():e.key]=true;if(e.code==='Space'){resetBike()}e.prevent;});
+addEventListener('keydown',e=>{keys[e.key.toLower?e.key.toLower():e.key]=true;if(e.code==='Space'){e.preventDefault();resetBike()}});
 addEventListener('keyup',e=>{keys[e.key.toLower?e.key.toLower():e.key]=false;});
 for(const b of document.querySelectorAll('.touch button')){const k=b.dataset.key;const down=e=>{e.preventDefault();keys[k]=true;b.classList.add('on')};const up=e=>{e.preventDefault();keys[k]=false;b.classList.remove('on')};b.addEventListener('pointerdown',down);b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('pointerleave',up)}
 function resetBike(){positionX=4;lane=0;velocity=0;vertical=0;vy=0;lean=0;whip=0;lap=1;bike.position.set(positionX,vertical,lane)}
@@ -69,22 +69,27 @@ renderGarage();
 document.querySelector('#randomize').onclick=()=>{categories.forEach(c=>selections[c]=Math.floor(Math.random()*25));applySetup();renderGarage()};
 function closeGarage(){document.querySelector('#garage').classList.add('hide')};document.querySelector('#ride').onclick=closeGarage;document.querySelector('#openGarage').onclick=()=>document.querySelector('#garage').classList.remove('hide');
 
-let last=performance.now(),showLap=lap;
+let last=performance.now(),showLap=lap,finished=false,raceTime=0,previousLapProgress=0;
+function resetBike(){positionX=4;lane=0;velocity=0;vertical=0;vy=0;lean=0;whip=0;lap=1;finished=false;raceTime=0;previousLapProgress=0;grounded=true;document.querySelector('#lap').textContent='01';document.querySelector('#progress').textContent='START';document.querySelector('#toast').textContent='RACE RESET';document.querySelector('#toast').classList.add('show');setTimeout(()=>document.querySelector('#toast').classList.remove('show'),900);bike.position.set(positionX,heightAt(positionX)+.95,lane)}
+function finishRace(){if(finished)return;finished=true;velocity*=.35;document.querySelector('#toast').textContent=`FINISH · ${raceTime.toFixed(1)} SEC · SPACE TO RACE AGAIN`;document.querySelector('#toast').classList.add('show')}
 function animate(now){requestAnimationFrame(animate);const dt=Math.min(.033,(now-last)/1000);last=now;
+if(!finished&&!document.querySelector('#garage').classList.contains('hide'))raceTime+=dt;
 const throttle=keys.ArrowUp||keys.w,brake=keys.ArrowDown||keys.s,left=keys.ArrowLeft||keys.a,right=keys.ArrowRight||keys.d;
-if(throttle)velocity+=14*dt;else velocity-=5*dt;if(brake)velocity-=20*dt;velocity=THREE.MathUtils.clamp(velocity,-8,32);if(Math.abs(velocity)<.08)velocity=0;
-positionX+=velocity*dt;if(positionX>840){positionX-=840;lap++}if(positionX<0){positionX=0;velocity=Math.max(0,velocity*.3)}lane+=((left?-1:0)+(right?1:0))*7*dt;lane=THREE.MathUtils.clamp(lane,-7.6,7.6);
+if(!finished){if(throttle)velocity+=14*dt;else velocity-=5*dt;if(brake)velocity-=20*dt}else{velocity-=6*dt}velocity=THREE.MathUtils.clamp(velocity,-8,32);if(Math.abs(velocity)<.08)velocity=0;
+positionX+=velocity*dt;if(positionX<0){positionX=0;velocity=Math.max(0,velocity*.3)}lane+=((left?-1:0)+(right?1:0))*7*dt;lane=THREE.MathUtils.clamp(lane,-7.6,7.6);
+const lapProgress=((positionX%LAP)+LAP)%LAP;if(previousLapProgress>360&&lapProgress<60&&velocity>2&&lap<laps){lap++;document.querySelector('#toast').textContent=`LAP ${lap} OF ${laps}`;document.querySelector('#toast').classList.add('show');setTimeout(()=>document.querySelector('#toast').classList.remove('show'),850)}else if(previousLapProgress>360&&lapProgress<60&&lap>=laps&&velocity>2){finishRace()}previousLapProgress=lapProgress;
 const ground=heightAt(positionX);const bikeGround=ground+.95;
-if(!grounded){vy-=21*dt;vertical+=vy*dt;if(vertical<=bikeGround){vertical=bikeGround;vy=0;grounded=true;air=false;toastLanding()}}
+if(!grounded){vy-=21*dt;vertical+=vy*dt;if(vertical<=bikeGround){const landingSpeed=Math.abs(vy);vertical=bikeGround;vy=0;grounded=true;air=false;if(landingSpeed>7)toastLanding();lean=THREE.MathUtils.lerp(lean,0,.35)}}
 if(grounded){const prevSlope=(heightAt(positionX)-heightAt(positionX-Math.max(1,velocity*dt)))/Math.max(1,velocity*dt);const slopeGround=ground+.95;vertical=slopeGround;lean=THREE.MathUtils.lerp(lean,((left?-1:0)+(right?1:0))*-.34-prevSlope*.65,.12);whip=THREE.MathUtils.lerp(whip,0,.16);
-if((throttle||brake)&&grounded&&Math.sin(positionX*.18)<-.1&&positionX%420>55&&positionX%420<64){vy=9.2;vertical+=.04;grounded=false}}
-if(!grounded){lean=THREE.MathUtils.lerp(lean,((left?-1:0)+(right?1:0))*-.55,.08);whip=THREE.MathUtils.lerp(whip,(right?1:0)-(left?1:0),.08)}
+const distanceIntoJump=((positionX%420)+420)%420;if(throttle&&distanceIntoJump>55&&distanceIntoJump<66&&velocity>8){vy=10+velocity*.08;vertical+=.08;grounded=false}}
+if(!grounded){lean=THREE.MathUtils.lerp(lean,((left?-1:0)+(right?1:0))*-.55+(throttle?.18:0),.08);whip=THREE.MathUtils.lerp(whip,(right?1:0)-(left?1:0),.08)}
 bike.position.set(positionX,vertical,lane);bike.rotation.z=lean;bike.rotation.y=whip*.35;wheelFront.rotation.x-=velocity*dt/1.05;wheelRear.rotation.x-=velocity*dt/1.05;
 const slope=(heightAt(positionX+1)-heightAt(positionX-1))/2;bike.rotation.z=lean-slope*.75;
-if(lap!==showLap){showLap=lap;document.querySelector('#lap').textContent=String(Math.min(lap,laps)).padStart(2,'0')}document.querySelector('#speed').textContent=String(Math.round(Math.abs(velocity)*3.6)).padStart(3,'0');document.querySelector('#progress').textContent=Math.floor(((positionX%420)/420)*100)+'%';
+if(lap!==showLap){showLap=lap;document.querySelector('#lap').textContent=String(Math.min(lap,laps)).padStart(2,'0')}document.querySelector('#speed').textContent=String(Math.round(Math.abs(velocity)*3.6)).padStart(3,'0');document.querySelector('#progress').textContent=finished?'FINISH':Math.floor(lapProgress/420*100)+'%';
 const camTarget=new THREE.Vector3(positionX-7,vertical+4.1,lane+7);camera.position.lerp(camTarget,.055);camera.lookAt(positionX+5,vertical+1.8,lane);
 renderer.render(scene,camera)}
-let toastTimer;function toastLanding(){const t=document.querySelector('#toast');t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),900)}
+let toastTimer;function toastLanding(){const t=document.querySelector('#toast');t.textContent='GREAT LANDING';t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),900)}
+addEventListener('keydown',e=>{if(e.code==='Space'&&finished){e.preventDefault();resetBike()}});
 // Synthesized dirt-bike audio: engine drone, throttle harmonic, and landing impact.
 let audioCtx=null,engineOsc=null,engineGain=null,engineFilter=null,windOsc=null,windGain=null,audioStarted=false;
 function startAudio(){
